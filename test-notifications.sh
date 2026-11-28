@@ -14,6 +14,8 @@ Microsoft Teams|chat-message-new-symbolic|Maria in «QA team»|The call moves to
 Outlook|mail-message-new|Sprint review and next quarter planning|Tomorrow at 11:00, meeting room 2. Agenda: sprint results, new cart demo, tech debt in the catalog module.
 Telegram|org.telegram.desktop|Alex|Hi! Please take a look at the PR when you have a minute.
 Slack|chat-message-new-symbolic|#dev|Deployment to QA finished
+Bamboo|dialog-error-symbolic|Build failed: WEB-MAIN #1482|3 tests failed in CheckoutTests. Triggered by a commit to develop: "Fix discount rounding for B2B carts".
+Bamboo|emblem-ok-symbolic|Build successful: WEB-MAIN #1483|All 1284 tests passed. Deployed to the QA environment.
 Google Chrome|google-chrome|mail.google.com|New message from the QA team
 Software Update|system-software-update|Updates available|12 packages can be updated
 EOF
