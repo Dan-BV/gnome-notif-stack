@@ -1,0 +1,8 @@
+{
+  "uuid": "notif-stack@dan-bv",
+  "name": "Notification Stack",
+  "description": "Compact notification banners stacked like on iPhone: hover to expand, scroll, close all. Per-app CSS classes, secondary monitor, waits while you are away.",
+  "shell-version": ["50"],
+  "url": "https://github.com/Dan-BV/gnome-notif-stack",
+  "version": 1
+}

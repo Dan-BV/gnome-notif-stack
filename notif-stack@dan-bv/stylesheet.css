@@ -1,0 +1,100 @@
+/* Notification Stack — styles (GNOME Shell 50) */
+
+/* Banner: wider, softer shadow */
+.notification-banner {
+  width: 27em;
+  box-shadow: 0 4px 12px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Header with app name and time: smaller and dimmer, so it doesn't compete */
+.message .message-header .message-header-content .message-source-title {
+  font-size: 0.85em;
+  font-weight: normal;
+  opacity: 0.65;
+}
+.message .message-header .message-header-content .event-time {
+  font-size: 0.85em;
+  opacity: 0.65;
+}
+
+/* Content: more air */
+.message .message-box {
+  padding: 4px 10px 10px 10px;
+}
+.message .message-box .message-content {
+  spacing: 6px;
+}
+
+/* Title: larger and bright */
+.message .message-box .message-content .message-title {
+  font-size: 1.2em;
+  font-weight: 800;
+}
+
+/* Body: comfortable size */
+.message .message-box .message-content .message-body {
+  font-size: 1.05em;
+}
+
+
+/* Compact banner: header = small colored app icon + "Just now", then the message */
+.notification-banner {
+  min-height: 0;
+}
+.notification-banner .message-header .message-header-content .message-source-title {
+  width: 0;
+  opacity: 0;                     /* hide app name, keep layout stable */
+}
+.notification-banner .message-header .message-source-icon {
+  icon-size: 21px;
+  -st-icon-style: regular;        /* full-color app icon instead of symbolic */
+}
+.notification-banner .message-header .message-header-content {
+  min-height: 0;
+  padding-bottom: 2px;
+}
+.notification-banner .message-box {
+  padding: 0 10px 8px 10px;
+}
+.notification-banner .message-box:first-child {
+  margin-top: 6px;
+}
+.notification-banner .message-box .message-icon {
+  width: 0;
+  height: 0;
+  icon-size: 0;
+  margin: 0;                      /* no big icon on the left */
+}
+.notification-banner .message-box .message-content {
+  spacing: 2px;
+}
+.notification-banner .message-box .message-content .message-title {
+  font-size: 1.05em;
+}
+.notification-banner .message-box .message-content .message-body {
+  font-size: 1em;
+}
+
+/* Stack of banners: each next one below the previous */
+.notif-stack {
+  spacing: 0;
+}
+.notif-stack .notification-banner {
+  margin: 0;   /* no margins: they make Clutter shift the card while its position animates */
+}
+
+/* "Close all" button under the stack (shown when 2+ notifications) */
+.notif-close-all {
+  font-size: 0.85em;
+  padding: 4px 14px;
+  margin: 0;
+  border-radius: 999px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* Scroll position indicator for the expanded list */
+.notif-scrollbar {
+  border-radius: 2px;
+  background-color: rgba(0, 0, 0, 0.35);
+}
+
