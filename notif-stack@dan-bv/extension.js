@@ -20,6 +20,7 @@ const APPS = [
     [/thunderbird|evolution|geary|mail/i, 'notif-app-mail'],
     [/chrome|chromium|firefox/i, 'notif-app-browser'],
     [/claude/i, 'notif-app-claude'],
+    [/bambu/i, 'notif-app-bambu'],
 ];
 
 const TIMEOUT_MS = 6000;   // how long a SINGLE banner stays; once 2+ form a stack, they stay until closed
