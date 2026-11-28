@@ -142,24 +142,27 @@ export default class NotifStyleExtension extends Extension {
     }
 
     disable() {
+        this._disabling = true; // no relayout while tearing down
         if (this._collapseId)
             GLib.source_remove(this._collapseId);
         this._collapseId = 0;
         if (this._activeWatchId)
             this._idleMonitor.remove_watch(this._activeWatchId);
         this._activeWatchId = 0;
-        this._ticker.stop();
-        this._ticker = null;
         const tray = Main.messageTray;
         delete tray._updateState; // back to the prototype implementation
+        // Drop our cards first (timers, signal handlers), while everything they touch still exists.
         for (const notification of [...this._items.keys()])
             this._remove(notification, false);
         this._items = null;
+        this._ticker.stop();
+        this._ticker = null;
         Main.layoutManager.disconnect(this._monitorsId);
         global.display.disconnect(this._workareasId);
         Main.layoutManager.removeChrome(this._stack);
         this._stack.destroy();
         this._stack = null;
+        this._disabling = false;
         tray._updateState();
     }
 
@@ -351,6 +354,8 @@ export default class NotifStyleExtension extends Extension {
     }
 
     _tick() {
+        if (!this._ticker)
+            return;
         const max = Math.max(0, this._total - this._visible);
         if (Math.abs(this._velocity) >= MIN_VELOCITY) { // fling moves the target
             this._ease = TOUCH_EASE;
@@ -485,7 +490,7 @@ export default class NotifStyleExtension extends Extension {
 
     // Collapsed = newest in front, older peeking out; expanded = a scrollable list.
     _layout(instant = false) {
-        if (!this._stack)
+        if (!this._stack || this._disabling)
             return;
         const cards = this._cardsNewestFirst();
         const collapsedHeight = cards.length

@@ -59,11 +59,16 @@
 .notification-banner .message-box:first-child {
   margin-top: 6px;
 }
-.notification-banner .message-box .message-icon {
+.notification-banner .message-box .message-icon,
+.notification-banner .message-box .message-icon.message-themed-icon {
   width: 0;
   height: 0;
+  min-width: 0;                   /* the theme gives symbolic icons a 48px minimum */
+  min-height: 0;
   icon-size: 0;
-  margin: 0;                      /* no big icon on the left */
+  margin: 0;
+  padding: 0;
+  background-color: transparent;  /* no big icon on the left */
 }
 .notification-banner .message-box .message-content {
   spacing: 2px;
