@@ -5,6 +5,7 @@
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageList from 'resource:///org/gnome/shell/ui/messageList.js';
@@ -21,7 +22,11 @@ const APPS = [
     [/chrome|chromium|firefox/i, 'notif-app-browser'],
     [/claude/i, 'notif-app-claude'],
     [/bambu/i, 'notif-app-bambu'],
+    [/orca/i, 'notif-app-orca'],
 ];
+
+// "Bambu Studio", "bambu-studio", "BambuStudio" -> "bambustudio"
+const norm = text => (text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 const TIMEOUT_MS = 6000;   // how long a SINGLE banner stays; once 2+ form a stack, they stay until closed
 const AWAY_MS = 5000;      // no keyboard/mouse input this long = you are away; banners wait for you
@@ -34,6 +39,8 @@ const PEEK_PX = 9;         // how much of each older card shows below the one in
 const PEEK_SCALE = 0.05;   // each older card is this much narrower
 const GAP_PX = 4;          // gap between cards when the stack is expanded (hover)
 const GUTTER_PX = 12;      // space on each side of the list; the scrollbar lives in the right one
+const THUMB_PX = 5;        // scrollbar thickness
+const THUMB_HIDE_MS = 900; // scrollbar fades out this long after scrolling stops
 const COLLAPSE_DELAY_MS = 350; // pointer must be off the stack this long before it collapses
 
 // Smooth scrolling (expanded list). Everything moves a target; the list eases towards it every frame.
@@ -59,6 +66,9 @@ export default class NotifStyleExtension extends Extension {
         this._activeWatchId = 0;
         this._expanded = false;
         this._collapseId = 0;
+        if (this._thumbFadeId)
+            GLib.source_remove(this._thumbFadeId);
+        this._thumbFadeId = 0;
         this._scrollY = 0;
         this._velocity = 0;   // touchpad fling, px/frame
         this._target = null;  // where the list is gliding to
@@ -147,6 +157,9 @@ export default class NotifStyleExtension extends Extension {
         if (this._collapseId)
             GLib.source_remove(this._collapseId);
         this._collapseId = 0;
+        if (this._thumbFadeId)
+            GLib.source_remove(this._thumbFadeId);
+        this._thumbFadeId = 0;
         if (this._activeWatchId)
             this._idleMonitor.remove_watch(this._activeWatchId);
         this._activeWatchId = 0;
@@ -158,6 +171,10 @@ export default class NotifStyleExtension extends Extension {
         this._items = null;
         this._ticker.stop();
         this._ticker = null;
+        if (this._appSysId)
+            Shell.AppSystem.get_default().disconnect(this._appSysId);
+        this._appSysId = 0;
+        this._appIndex = null;
         Main.layoutManager.disconnect(this._monitorsId);
         global.display.disconnect(this._workareasId);
         Main.layoutManager.removeChrome(this._stack);
@@ -384,6 +401,31 @@ export default class NotifStyleExtension extends Extension {
         const max = Math.max(0, this._total - this._visible);
         this._scrollY = Math.max(0, Math.min(value, max));
         this._placeExpanded(0);
+        this._flashThumb();
+    }
+
+    // Overlay-style scrollbar: shows while the list moves, fades out shortly after it stops.
+    _flashThumb() {
+        if (!this._thumb.visible)
+            return;
+        if (this._thumbFadeId)
+            GLib.source_remove(this._thumbFadeId);
+        if (this._thumb.opacity < 255 && !this._thumb.get_transition('opacity'))
+            this._thumb.ease({opacity: 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._thumbFadeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, THUMB_HIDE_MS, () => {
+            this._thumbFadeId = 0;
+            this._thumb.ease({opacity: 0, duration: 400, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _hideThumb() {
+        if (this._thumbFadeId)
+            GLib.source_remove(this._thumbFadeId);
+        this._thumbFadeId = 0;
+        this._thumb.remove_transition('opacity');
+        this._thumb.opacity = 0;
+        this._thumb.visible = false;
     }
 
     // ---- layout ----------------------------------------------------------
@@ -413,11 +455,15 @@ export default class NotifStyleExtension extends Extension {
         if (this._total > this._visible) {
             const thumbHeight = Math.max(24, Math.round(H * H / this._total));
             const thumbTop = Math.round((H - thumbHeight) * this._scrollY / (this._total - H));
-            this._thumb.set_size(4, thumbHeight);
-            this._thumb.set_position(Math.floor((GUTTER_PX - 4) / 2), thumbTop);
-            this._thumb.visible = true;
-        } else {
-            this._thumb.visible = false;
+            this._thumb.set_size(THUMB_PX, thumbHeight);
+            this._thumb.set_position(Math.floor((GUTTER_PX - THUMB_PX) / 2), thumbTop);
+            if (!this._thumb.visible) {   // list just became scrollable: hint it, then fade
+                this._thumb.opacity = 0;
+                this._thumb.visible = true;
+                this._flashThumb();
+            }
+        } else if (this._thumb.visible) {
+            this._hideThumb();
         }
     }
 
@@ -505,7 +551,7 @@ export default class NotifStyleExtension extends Extension {
             this._ticker.stop();
             this._cards.set_size(0, 0);
             this._reserve = 0;
-            this._thumb.visible = false;
+            this._hideThumb();
             return;
         }
         // Width comes from CSS (.notification-banner); we only read it, and pin the area to it.
@@ -535,7 +581,7 @@ export default class NotifStyleExtension extends Extension {
         this._velocity = 0;
         this._target = null;
         this._ticker.stop();
-        this._thumb.visible = false;
+        this._hideThumb();
         const peeking = Math.min(PEEK_CARDS, cards.length - 1);
         const H = this._heights[0] + peeking * PEEK_PX;
         // Shrinking with animation: keep the area (and the stack's place) while the cards fold,
@@ -646,18 +692,54 @@ export default class NotifStyleExtension extends Extension {
             const source = msg.notification?.source;
             if (!source)
                 return;
-            const keys = [source.title, source.app?.get_id?.()].filter(Boolean).join(' ');
+            // GNOME knows the app only when the sender says so (desktop-entry hint, or a flatpak/snap
+            // sandbox id). Otherwise look the sender's name up among all installed apps ourselves.
+            const app = source.app ?? this._findApp(source.title);
+            const keys = [source.title, app?.get_id?.()].filter(Boolean).join(' ');
             const match = APPS.find(([re]) => re.test(keys));
             msg.add_style_class_name(match ? match[1] : 'notif-app-other');
-            // Header icon: when the sender has no known app (notify-send, scripts),
-            // GNOME shows a generic placeholder; use the notification's own icon instead.
+            // Header icon: the app's own icon; failing that, the notification's icon
+            // (GNOME would show a generic placeholder).
             const headerIcon = msg._header?.get_first_child?.();
-            const gicon = msg.notification.gicon;
-            if (headerIcon instanceof St.Icon && !source.app && gicon)
+            const gicon = source.app ? null : app?.get_icon?.() ?? msg.notification.gicon;
+            if (headerIcon instanceof St.Icon && gicon)
                 headerIcon.gicon = gicon;
             console.debug(`notif-stack: shown "${keys}" -> ${msg.get_style_class_name()}`);
         } catch (e) {
             console.warn(`notif-stack: ${e}`);
         }
+    }
+
+    // Installed app by a sender name such as "Bambu Studio" or "orca-slicer". Covers every way an
+    // app can be installed (deb, snap, flatpak, AppImage, ~/.local): all of them end up as .desktop
+    // files that Shell.AppSystem reads. Names are compared without case, spaces and punctuation,
+    // against the app's Name, desktop id (minus the snap "name_" or flatpak "org.vendor." prefix)
+    // and StartupWMClass.
+    _findApp(name) {
+        const key = norm(name);
+        if (!key)
+            return null;
+        const appSys = Shell.AppSystem.get_default();
+        if (!this._appIndex) {
+            this._appIndex = new Map();
+            for (const info of appSys.get_installed()) {
+                const id = info.get_id();
+                if (!id || info.get_nodisplay?.())
+                    continue;
+                const base = id.replace(/\.desktop$/, '');
+                const names = [info.get_name(), base, base.split('_').pop(), base.split('.').pop(),
+                    info.get_startup_wm_class?.()];
+                for (const n of names) {
+                    const k = norm(n);
+                    if (k && !this._appIndex.has(k))
+                        this._appIndex.set(k, id);
+                }
+            }
+            this._appSysId ||= appSys.connect('installed-changed', () => {
+                this._appIndex = null;
+            });
+        }
+        const id = this._appIndex.get(key);
+        return id ? appSys.lookup_app(id) : null;
     }
 }

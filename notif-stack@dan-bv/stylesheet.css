@@ -3,7 +3,7 @@
 /* Banner: wider, softer shadow */
 .notification-banner {
   width: 27em;
-  box-shadow: 0 4px 12px 2px rgba(0, 0, 0, 0.35);
+  box-shadow: none;   /* shadows of neighbouring cards merged into a gray band */
 }
 
 /* Header with app name and time: smaller and dimmer, so it doesn't compete */
@@ -97,9 +97,10 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
-/* Scroll position indicator for the expanded list */
+/* Scroll position indicator for the expanded list: a thin pill, shown only while scrolling */
 .notif-scrollbar {
-  border-radius: 2px;
-  background-color: rgba(0, 0, 0, 0.35);
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.5);   /* stays visible over dark windows too */
 }
 
