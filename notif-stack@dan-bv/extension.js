@@ -28,6 +28,7 @@ const APPS = [
 // "Bambu Studio", "bambu-studio", "BambuStudio" -> "bambustudio"
 const norm = text => (text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+const HIDE_WINDOW_READY = true; // no banner for GNOME's own '“Window” is ready' notices (they stay in the list)
 const TIMEOUT_MS = 6000;   // how long a SINGLE banner stays; once 2+ form a stack, they stay until closed
 const AWAY_MS = 5000;      // no keyboard/mouse input this long = you are away; banners wait for you
 const MAX_KEPT = 30;       // safety cap; older ones still stay in the notification list
@@ -58,6 +59,12 @@ const POSITION_H = 'center'; // 'center' | 'left' | 'right'
 const EDGE_PX = 8;           // distance from the screen edge (top/bottom and left/right)
 const BTN_GAP = 6;           // gap between the list and "Close all"
 const BOTTOM = POSITION_V === 'bottom';
+
+// GNOME Shell's own notice when a window asks for attention (urgent hint), e.g. Telegram
+// on a new message: title = app name, body = '"<window title>" is ready'.
+// Comes from ui/windowAttentionHandler.js, whose source class is WindowAttentionSource.
+const isWindowReady = notification =>
+    notification.source?.constructor?.name === 'WindowAttentionSource';
 
 export default class NotifStyleExtension extends Extension {
     enable() {
@@ -224,6 +231,8 @@ export default class NotifStyleExtension extends Extension {
 
         const limited = tray._busy || this._targetMonitor().inFullscreen;
         for (const notification of queue) {
+            if (HIDE_WINDOW_READY && isWindowReady(notification))
+                continue; // GNOME's "window demands attention" notice: no text worth a banner
             if (limited && notification.urgency !== MessageTray.Urgency.CRITICAL && !notification.forFeedback)
                 continue; // Do Not Disturb / fullscreen: list only, no banner
             this._show(notification);
