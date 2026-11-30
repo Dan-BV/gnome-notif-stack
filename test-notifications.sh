@@ -9,7 +9,7 @@ set -euo pipefail
 # icon by itself, whether it came as a deb, snap, flatpak or AppImage.
 send_all() {
     while IFS='|' read -r app icon title body; do
-        notify-send -a "$app" ${icon:+-i "$icon"} "$title" "$body"
+        notify-send -a "$app" ${icon:+-i "$icon"} "$title" "$(printf '%b' "$body")"   # \n in the body = newline
         sleep 0.5
     done <<'EOF'
 Microsoft Teams|chat-message-new-symbolic|Maria in «QA team»|The call moves to 15:30, same link. Please look at the regression report before the meeting, especially the payments section.
@@ -19,7 +19,8 @@ Slack|chat-message-new-symbolic|#dev|Deployment to QA finished
 Bambu Studio||Print finished|Benchy.3mf on X1 Carbon: 1 h 12 min, 14.8 g of PLA Basic.
 Bambu Studio||Print paused: filament runout|AMS slot 2 (PETG HF Black) is empty. Load filament and resume the print.
 OrcaSlicer||Slicing finished|Bracket_v3.3mf: 2 h 05 min, 31.2 g of PETG. Ready to send to the printer.
-Google Chrome|google-chrome|mail.google.com|New message from the QA team
+Google Chrome|google-chrome|VCST QA|teams.cloud.microsoft\n\nElena: the site address before this text is removed by the extension
+Google Chrome|google-chrome|Daily standup in 5 minutes|outlook.office.com\n\nTeams meeting, 10:00. Shows the Outlook web app icon if it is installed
 Software Update|system-software-update|Updates available|12 packages can be updated
 EOF
 }

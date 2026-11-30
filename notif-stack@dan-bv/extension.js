@@ -29,6 +29,7 @@ const APPS = [
 const norm = text => (text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 const HIDE_WINDOW_READY = true; // no banner for GNOME's own '“Window” is ready' notices (they stay in the list)
+const HIDE_SITE_ORIGIN = true;  // drop the site address Chromium browsers put before a web notification's text
 const TIMEOUT_MS = 6000;   // how long a SINGLE banner stays; once 2+ form a stack, they stay until closed
 const AWAY_MS = 5000;      // no keyboard/mouse input this long = you are away; banners wait for you
 const MAX_KEPT = 30;       // safety cap; older ones still stay in the notification list
@@ -65,6 +66,36 @@ const BOTTOM = POSITION_V === 'bottom';
 // Comes from ui/windowAttentionHandler.js, whose source class is WindowAttentionSource.
 const isWindowReady = notification =>
     notification.source?.constructor?.name === 'WindowAttentionSource';
+
+// Chromium-based browsers (Chrome, Edge, Yandex, ...) start the text of a web notification with
+// the site's address on its own line: "teams.cloud.microsoft\n\nElena: hi". We remember that
+// address (to find the site's installed web app and its icon) and, with HIDE_SITE_ORIGIN, cut it:
+// in a one-line banner it runs into the message. Only a bare host followed by a blank line counts.
+const SITE_ORIGIN = /^\s*(?:<a [^>]*>)?((?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]{2,})(?::\d+)?(?:<\/a>)?[ \t]*\r?\n[ \t]*\r?\n\s*/u;
+const BROWSERS = /chrom|edge|brave|vivaldi|opera|yandex/i;
+const siteOrigins = new WeakMap(); // notification -> site host, e.g. "teams.cloud.microsoft"
+const takeSiteOrigin = notification => {
+    const body = notification.body;
+    const source = notification.source;
+    const sender = [source?.title, source?.app?.get_id?.()].filter(Boolean).join(' ');
+    if (typeof body !== 'string' || !BROWSERS.test(sender))
+        return;
+    const match = body.match(SITE_ORIGIN);
+    if (!match)
+        return;
+    siteOrigins.set(notification, match[1].toLowerCase());
+    const rest = body.slice(match[0].length);
+    if (HIDE_SITE_ORIGIN && rest.trim())
+        notification.body = rest;
+};
+
+// Web apps a browser installed as desktop apps ("Install as app"): chrome-<id>-Default.desktop,
+// msedge-<id>-Default.desktop, ... A site matches the web app whose name contains one of the
+// site's distinctive host labels: teams.cloud.microsoft -> "Microsoft Teams (PWA)".
+const WEB_APP_ID = /^(?:chrome|chromium|msedge|brave|vivaldi|opera|yandex)[-_]/i;
+const GENERIC_LABELS = new Set(['www', 'com', 'net', 'org', 'cloud', 'microsoft', 'office', 'live',
+    'google', 'web', 'app', 'apps', 'online']);
+
 
 export default class NotifStyleExtension extends Extension {
     enable() {
@@ -231,6 +262,7 @@ export default class NotifStyleExtension extends Extension {
 
         const limited = tray._busy || this._targetMonitor().inFullscreen;
         for (const notification of queue) {
+            takeSiteOrigin(notification);
             if (HIDE_WINDOW_READY && isWindowReady(notification))
                 continue; // GNOME's "window demands attention" notice: no text worth a banner
             if (limited && notification.urgency !== MessageTray.Urgency.CRITICAL && !notification.forFeedback)
@@ -703,14 +735,18 @@ export default class NotifStyleExtension extends Extension {
                 return;
             // GNOME knows the app only when the sender says so (desktop-entry hint, or a flatpak/snap
             // sandbox id). Otherwise look the sender's name up among all installed apps ourselves.
-            const app = source.app ?? this._findApp(source.title);
-            const keys = [source.title, app?.get_id?.()].filter(Boolean).join(' ');
+            // A browser notification from a site installed as a web app: show that app (Teams, Outlook).
+            const host = siteOrigins.get(msg.notification);
+            const webApp = host ? this._findWebApp(host) : null;
+            const app = webApp ?? source.app ?? this._findApp(source.title);
+            const keys = [source.title, app?.get_id?.(), webApp?.get_name?.()].filter(Boolean).join(' ');
             const match = APPS.find(([re]) => re.test(keys));
             msg.add_style_class_name(match ? match[1] : 'notif-app-other');
             // Header icon: the app's own icon; failing that, the notification's icon
             // (GNOME would show a generic placeholder).
             const headerIcon = msg._header?.get_first_child?.();
-            const gicon = source.app ? null : app?.get_icon?.() ?? msg.notification.gicon;
+            const gicon = webApp ? webApp.get_icon()
+                : source.app ? null : app?.get_icon?.() ?? msg.notification.gicon;
             if (headerIcon instanceof St.Icon && gicon)
                 headerIcon.gicon = gicon;
             console.debug(`notif-stack: shown "${keys}" -> ${msg.get_style_class_name()}`);
@@ -728,16 +764,26 @@ export default class NotifStyleExtension extends Extension {
         const key = norm(name);
         if (!key)
             return null;
+        this._ensureAppIndex();
+        const id = this._appIndex.get(key);
+        return id ? Shell.AppSystem.get_default().lookup_app(id) : null;
+    }
+
+    _ensureAppIndex() {
         const appSys = Shell.AppSystem.get_default();
         if (!this._appIndex) {
             this._appIndex = new Map();
+            this._webApps = [];
             for (const info of appSys.get_installed()) {
                 const id = info.get_id();
                 if (!id || info.get_nodisplay?.())
                     continue;
+                if (WEB_APP_ID.test(id))
+                    this._webApps.push({name: norm(info.get_name()), id});
                 const base = id.replace(/\.desktop$/, '');
-                const names = [info.get_name(), base, base.split('_').pop(), base.split('.').pop(),
-                    info.get_startup_wm_class?.()];
+                const name = info.get_name();
+                const names = [name, name?.replace(/\s*\([^)]*\)\s*$/, ''), // "Outlook (PWA)" -> "Outlook"
+                    base, base.split('_').pop(), base.split('.').pop(), info.get_startup_wm_class?.()];
                 for (const n of names) {
                     const k = norm(n);
                     if (k && !this._appIndex.has(k))
@@ -748,7 +794,18 @@ export default class NotifStyleExtension extends Extension {
                 this._appIndex = null;
             });
         }
-        const id = this._appIndex.get(key);
-        return id ? appSys.lookup_app(id) : null;
+    }
+
+    // Installed browser web app for a site host, or null.
+    _findWebApp(host) {
+        this._ensureAppIndex();
+        const labels = host.split('.').map(norm)
+            .filter(l => l.length >= 4 && !GENERIC_LABELS.has(l));
+        for (const label of labels) {
+            const hit = this._webApps.find(w => w.name.includes(label));
+            if (hit)
+                return Shell.AppSystem.get_default().lookup_app(hit.id);
+        }
+        return null;
     }
 }
